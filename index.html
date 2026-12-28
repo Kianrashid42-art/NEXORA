@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEXORA</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#0d1b33;--mute:#56657f;--line:#dbe2ee;--acc:#2458e6;--side:#0d1b33;color-scheme:light}
+[data-theme=dark]{--bg:#081022;--card:#0f1a31;--ink:#eef2fb;--mute:#9dabc6;--line:#233252;--acc:#6f96ff;--side:#050b18;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 Manrope,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+h1{font-size:28px;margin:0 0 24px}h2{font-size:17px;margin:0 0 12px}
+.shell{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+nav{background:var(--side);padding:24px 14px;display:flex;flex-direction:column;gap:4px}nav b{color:#fff;font-size:20px;padding:0 12px 20px}
+nav a{color:#b8c5df;text-decoration:none;padding:8px 12px;border-radius:8px}nav a[aria-current]{background:#1c2d52;color:#fff}
+main{padding:40px;max-width:1100px;min-width:0}.narrow{max-width:400px;margin:8vh auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:18px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:18px}.stats .card{margin:0}.stats strong{display:block;font-size:30px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+label{display:block;margin-bottom:12px;font-weight:600}label>*{display:block;width:100%;margin-top:4px;font-weight:400}
+button{cursor:pointer;font-weight:600}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.mute{color:var(--mute)}dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(440px,94vw)}
+#msg{position:fixed;bottom:16px;right:16px;left:16px;margin:auto;max-width:420px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:8px}#msg:empty{display:none}
+@media(max-width:760px){.shell{display:block}nav{flex-direction:row;overflow-x:auto;padding:10px;white-space:nowrap}nav b{padding:6px}main{padding:20px}}
+</style></head><body><div id="app" class="narrow">Lädt …</div><dialog id="dlg"></dialog><div id="msg" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Nur URL und öffentlichen anon/publishable Key eintragen, NIE den service_role Key.
+const SUPABASE_URL='https://lsutjijwffrqvmlgjyzu.supabase.co', SUPABASE_KEY='sb_publishable_nqlGN0zQqIfXJloqjSn6CQ_dNl5QOzA';
+// Für Englisch: I18N.en mit denselben Schlüsseln ergänzen.
+const I18N={de:{dashboard:'Übersicht',assistant:'KI-Assistent',tasks:'Aufgaben',documents:'Dokumente',activity:'Aktivitäten',settings:'Einstellungen',
+open:'Offen',in_progress:'In Arbeit',done:'Erledigt',low:'Niedrig',medium:'Mittel',high:'Hoch',workspace_created:'Workspace erstellt',tasks_insert:'Aufgabe erstellt',tasks_update:'Aufgabe geändert',tasks_delete:'Aufgabe gelöscht',organizations_update:'Firmenprofil geändert',documents_insert:'Dokument hochgeladen',documents_delete:'Dokument gelöscht'}};
+const t=k=>I18N.de[k]||k, $=s=>document.querySelector(s), app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const say=m=>{$('#msg').textContent=m;setTimeout(()=>$('#msg').textContent='',5000)};
+const theme=v=>{document.documentElement.dataset.theme=v;try{localStorage.theme=v}catch{}};
+try{theme(localStorage.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))}catch{}
+const toggle=()=>theme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+let sb,user,me,org;
+const q=async p=>{const{data,error}=await p;if(error)throw error;return data};
+const field=(n,l,type='text',v='',extra='required')=>`<label>${l}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+const select=(n,l,opts,v)=>`<label>${l}<select name="${n}">${opts.map(([k,x])=>`<option value="${esc(k)}" ${k===v?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
+function onSubmit(sel,fn){$(sel).onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;
+ try{await fn(Object.fromEntries(new FormData(e.target)),b.value)}catch(x){say('Fehlgeschlagen: '+x.message)}b.disabled=false}}
+
+function authView(reg){app.className='narrow';app.innerHTML=`<h1>NEXORA</h1><p class="mute">One platform. Smarter business.</p><form class="card">
+${reg?field('name','Name'):''}${field('email','E-Mail','email')}${field('password','Passwort','password','','required minlength="8"')}
+<button class="pri">${reg?'Registrieren':'Anmelden'}</button></form><button id="sw">${reg?'Zur Anmeldung':'Konto erstellen'}</button> <button id="th">Hell/Dunkel</button>`;
+ $('#sw').onclick=()=>authView(!reg);$('#th').onclick=toggle;
+ onSubmit('form',async f=>{const d=await q(reg?sb.auth.signUp({email:f.email,password:f.password,options:{data:{full_name:f.name}}}):sb.auth.signInWithPassword(f));
+  if(!d.session)return say('Bitte bestätige die E-Mail und melde dich dann an.');await start()})}
+
+function onboarding(){app.className='narrow';app.innerHTML=`<h1>Workspace einrichten</h1><form class="card">${field('p_name','Firmenname')}${field('p_industry','Branche')}
+${select('p_size','Unternehmensgröße',['1','2–10','11–50','51–250','250+'].map(x=>[x,x]))}${field('p_job','Deine Rolle')}<button class="pri">Workspace erstellen</button></form>`;
+ onSubmit('form',async f=>{await q(sb.rpc('create_workspace',f));await start()})}
+
+async function start(){try{const{data}=await sb.auth.getSession();user=data.session?.user;if(!user)return authView();
+ const m=await q(sb.from('organization_members').select('role,organizations(*)').eq('user_id',user.id).limit(1));
+ if(!m.length)return onboarding();me=m[0];org=me.organizations;await render()}catch(x){fail(x)}}
+function fail(x){app.className='narrow';app.innerHTML=`<p>Laden fehlgeschlagen: ${esc(x.message)}</p><button class="pri" onclick="start()">Erneut versuchen</button>`}
+
+const taskRows=(list,who)=>list.map(x=>`<div class="row"><div><b>${esc(x.title)}</b><div class="mute">${t(x.status)}, Priorität ${t(x.priority)}${x.due_date?', fällig '+new Date(x.due_date).toLocaleDateString('de-DE'):''}${who[x.assignee_id]?', '+esc(who[x.assignee_id]):''}</div></div><button data-id="${x.id}">Bearbeiten</button></div>`).join('')||'<p class="mute">Keine Aufgaben. Lege unter „Aufgaben“ eine an.</p>';
+const logRows=l=>l.map(x=>`<div class="row"><span>${t(x.action)}: ${esc(x.subject)}</span><span class="mute">${esc(x.profiles?.full_name)} ${new Date(x.created_at).toLocaleString('de-DE')}</span></div>`).join('')||'<p class="mute">Noch keine Aktivitäten.</p>';
+
+async function render(){if(!org)return;const page=location.hash.slice(1)||'dashboard';app.className='shell';
+ app.innerHTML=`<nav aria-label="Hauptmenü"><b>NEXORA</b>${['dashboard','assistant','tasks','documents','activity','settings'].map(p=>`<a href="#${p}" ${p===page?'aria-current="page"':''}>${t(p)}</a>`).join('')}</nav><main>Lädt …</main>`;
+ const main=$('main'),id=org.id;
+ try{const[tasks,logs,members]=await Promise.all([
+  q(sb.from('tasks').select('*').eq('organization_id',id).order('due_date')),
+  q(sb.from('activity_logs').select('*,profiles(full_name)').eq('organization_id',id).order('created_at',{ascending:false}).limit(50)),
+  q(sb.from('organization_members').select('user_id,role,profiles(full_name)').eq('organization_id',id))]);
+ const who=Object.fromEntries(members.map(m=>[m.user_id,m.profiles?.full_name||'Ohne Namen']));
+ const soon=new Date(Date.now()+7*864e5).toISOString().slice(0,10), open=tasks.filter(x=>x.status!=='done'), due=open.filter(x=>x.due_date&&x.due_date<=soon);
+ const ai=`<section class="card"><h2>KI-Assistent (demnächst)</h2><p class="mute">Noch keine KI verbunden. Es werden keine Antworten erzeugt und keine Aktionen ausgeführt. Geplante Beispielbefehle:</p><p>„Welche Aufgaben sind überfällig?“<br>„Erstelle eine Aufgabe für Freitag.“<br>„Fasse die Aktivitäten dieser Woche zusammen.“</p><input aria-label="Nachricht" placeholder="Demnächst verfügbar" disabled> <button disabled>Senden</button></section>`;
+ const views={
+  dashboard:`${ai}<div class="stats">${[['Offene Aufgaben',open.length],['Fällig oder überfällig (7 Tage)',due.length],['Mitglieder',members.length]].map(([a,b])=>`<div class="card">${a}<strong>${b}</strong></div>`).join('')}</div><section class="card"><h2>Bald fällig</h2>${taskRows(due,who)}</section><section class="card"><h2>Letzte Aktivitäten</h2>${logRows(logs.slice(0,5))}</section>`,
+  tasks:`<button class="pri" id="new">Neue Aufgabe</button><section class="card" style="margin-top:16px">${taskRows(tasks,who)}</section>`,
+  assistant:ai+'<section class="card"><h2>Verlauf</h2><p class="mute">Noch keine Unterhaltungen.</p></section>',
+  documents:'<section class="card"><h2>Demnächst</h2><p class="mute">Upload und Suche folgen. Der private Speicher ist im Datenbankschema vorbereitet.</p></section>',
+  activity:`<section class="card">${logRows(logs)}</section>`,
+  settings:`<form class="card"><h2>Firmenprofil</h2>${field('name','Firmenname','text',org.name)}${field('industry','Branche','text',org.industry)}${field('size','Größe','text',org.size)}${me.role==='member'?'<p class="mute">Nur Admins können ändern.</p>':'<button class="pri">Speichern</button>'}</form><section class="card"><h2>Mitglieder</h2>${members.map(m=>`<div class="row"><span>${esc(who[m.user_id])}</span><span class="mute">${esc(m.role)}</span></div>`).join('')}<p><button disabled>Einladen (demnächst)</button></p></section><section class="card"><h2>Darstellung</h2><button id="th">Hell/Dunkel wechseln</button> <button disabled>Englisch (demnächst)</button></section><button id="out">Abmelden</button>`};
+ main.innerHTML=`<h1>${t(views[page]?page:'dashboard')}</h1>${views[page]||views.dashboard}`;
+ main.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>edit(tasks.find(x=>x.id===b.dataset.id),who));
+ if($('#new'))$('#new').onclick=()=>edit(null,who);
+ if(page==='settings'){$('#th').onclick=toggle;$('#out').onclick=async()=>{await sb.auth.signOut();location.hash='';location.reload()};
+  onSubmit('main form',async f=>{if(me.role==='member')return;org=await q(sb.from('organizations').update(f).eq('id',id).select().single());say('Gespeichert.')})}
+ }catch(x){main.innerHTML=`<p>Laden fehlgeschlagen: ${esc(x.message)}</p><button onclick="render()">Erneut versuchen</button>`}}
+
+function edit(x,who){const d=$('#dlg');d.innerHTML=`<form><h2>${x?'Aufgabe bearbeiten':'Neue Aufgabe'}</h2>${field('title','Titel','text',x?.title)}
+<label>Beschreibung<textarea name="description">${esc(x?.description)}</textarea></label>${select('assignee_id','Zuständig',[['','Niemand'],...Object.entries(who)],x?.assignee_id||'')}
+${field('due_date','Fällig am','date',x?.due_date||'','')}${select('priority','Priorität',['low','medium','high'].map(k=>[k,t(k)]),x?.priority||'medium')}
+${select('status','Status',['open','in_progress','done'].map(k=>[k,t(k)]),x?.status||'open')}
+<button class="pri" value="save">Speichern</button> ${x?'<button value="del" formnovalidate>Löschen</button>':''} <button type="button" id="close">Abbrechen</button></form>`;
+ d.showModal();$('#close').onclick=()=>d.close();
+ onSubmit('#dlg form',async(f,action)=>{f.assignee_id||=null;f.due_date||=null;const tb=sb.from('tasks');let r;
+  if(action==='del'){if(!confirm('Aufgabe wirklich löschen?'))return;r=tb.delete().eq('id',x.id)}
+  else r=x?tb.update(f).eq('id',x.id):tb.insert({...f,organization_id:org.id});
+  if(!(await q(r.select())).length)throw Error('Keine Berechtigung oder Aufgabe nicht mehr vorhanden.');
+  d.close();say(action==='del'?'Gelöscht.':'Gespeichert.');await render()})}
+
+if(!window.supabase||SUPABASE_URL.includes('DEIN-'))app.textContent=window.supabase?'Bitte SUPABASE_URL und SUPABASE_KEY in index.html eintragen.':'Supabase-Bibliothek konnte nicht geladen werden.';
+else{sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);onhashchange=render;start()}
+</script></body></html>
